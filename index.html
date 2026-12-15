@@ -166,6 +166,7 @@ $("againBtn").onclick=function(){location.reload();};
 function el(html){var d=document.createElement("div");d.innerHTML=html;return d.firstElementChild;}
 function showQuestion(){
   locked=false;matchPairs={};matchSel=null;
+  saveProgress(idx);
   var item=QUESTIONS[idx];
   $("mission").textContent="🚩 Nhiệm vụ "+(idx+1)+"/"+QUESTIONS.length;
   $("score").textContent="⭐ "+score+" điểm";
@@ -345,6 +346,7 @@ function essayGrade(ok){
   showNext();
 }
 function finish(){
+  clearProgress();
   $("qbox").classList.add("hidden");$("timerWrap").classList.add("hidden");
   $("endPanel").classList.remove("hidden");
   var max=QUESTIONS.length*10;
@@ -360,14 +362,44 @@ function finish(){
   }
   moveAvatarTo(QUESTIONS.length);burst();setTimeout(burst,500);setTimeout(burst,1000);
 }
+
+/* ===== Chống văng: tự lưu tiến trình ===== */
+var gateResults=[];
+var SAVE_KEY="ontap3d-progress-"+location.pathname;
+function saveProgress(nextIdx){
+  try{
+    var correct=(typeof correctItems!=="undefined")?correctItems:((typeof correctCount!=="undefined")?correctCount:0);
+    localStorage.setItem(SAVE_KEY,JSON.stringify({name:$("name").value.trim(),cls:$("cls").value.trim(),next:nextIdx,score:score,correct:correct,wrongList:wrongList,gateResults:gateResults,total:QUESTIONS.length}));
+  }catch(e){}
+}
+function clearProgress(){try{localStorage.removeItem(SAVE_KEY);}catch(e){}}
+function loadProgress(){try{var d=JSON.parse(localStorage.getItem(SAVE_KEY)||"null");if(d&&d.total===QUESTIONS.length&&d.next>0&&d.next<QUESTIONS.length)return d;}catch(e){}return null;}
+(function(){
+  var saved=loadProgress();if(!saved)return;
+  $("name").value=saved.name||"";$("cls").value=saved.cls||"";
+  var b=document.createElement("button");b.className="bigbtn";b.style.background="linear-gradient(180deg,#42a5f5,#1565c0)";b.style.boxShadow="0 6px 0 #0d47a1";b.style.display="block";b.style.margin="14px auto 0";
+  b.textContent="▶ Chơi tiếp câu "+(saved.next+1)+" · "+saved.score+" điểm";
+  b.onclick=function(){
+    idx=saved.next;score=saved.score;wrongList=saved.wrongList||[];gateResults=saved.gateResults||[];
+    if(typeof correctItems!=="undefined")correctItems=saved.correct||0;
+    if(typeof correctCount!=="undefined")correctCount=saved.correct||0;
+    $("startPanel").classList.add("hidden");$("guidePanel").classList.add("hidden");
+    $("hud").classList.remove("hidden");$("timerWrap").classList.remove("hidden");$("qbox").classList.remove("hidden");
+    $("who").textContent="👦 "+$("name").value.trim()+" · Lớp "+$("cls").value.trim();
+    gateResults.forEach(function(ok,i){if(ok!==undefined&&ok!==null)markGate(i,ok);});
+    showQuestion();
+  };
+  $("toGuide").parentNode.insertBefore(b,$("toGuide").nextSibling);
+})();
+
 /* ===== 3D scene ===== */
 var scene,camera,renderer,avatar,gates=[],particles=[],targetZ=0,clockT=0;
 function init3D(){
   if(typeof THREE==="undefined")return;
   scene=new THREE.Scene();scene.background=new THREE.Color(0x87ceeb);scene.fog=new THREE.Fog(0x87ceeb,40,130);
   camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,0.1,300);
-  renderer=new THREE.WebGLRenderer({canvas:$("c"),antialias:true});
-  renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer=new THREE.WebGLRenderer({canvas:$("c"),antialias:innerWidth>900,powerPreference:"low-power"});
+  renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.25));
   scene.add(new THREE.HemisphereLight(0xffffff,0x66bb6a,0.95));
   var sun=new THREE.DirectionalLight(0xffffff,0.75);sun.position.set(18,30,10);scene.add(sun);
   var ground=new THREE.Mesh(new THREE.PlaneGeometry(90,190),new THREE.MeshLambertMaterial({color:0x7ec850}));
@@ -436,6 +468,7 @@ function init3D(){
 }
 function moveAvatarTo(i){targetZ=3.5-i*7;}
 function markGate(i,ok){
+  gateResults[i]=ok;saveProgress(idx+1);
   if(!gates[i])return;
   gates[i].mat.color.set(ok===true?0x43a047:(ok==='partial'?0xffb703:0x9e9e9e));
   gates[i].flag.material.color.set(ok?0xffeb3b:0xeeeeee);
@@ -443,7 +476,7 @@ function markGate(i,ok){
 function burst(){
   if(!scene||!avatar)return;
   var colors=[0xef5350,0xffa726,0xffee58,0x66bb6a,0x42a5f5,0xab47bc];
-  for(var i=0;i<70;i++){
+  for(var i=0;i<28;i++){
     var m=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.16,0.16),new THREE.MeshBasicMaterial({color:colors[i%6]}));
     m.position.copy(avatar.position);m.position.y+=2.4;
     m.userData.v=new THREE.Vector3((Math.random()-0.5)*7,Math.random()*6+3,(Math.random()-0.5)*7);
@@ -451,7 +484,7 @@ function burst(){
   }
 }
 function animate(){
-  requestAnimationFrame(animate);clockT+=0.016;
+  requestAnimationFrame(animate);if(document.hidden)return;clockT+=0.016;
   if(avatar){
     avatar.position.z+=(targetZ-avatar.position.z)*0.045;
     avatar.position.y=Math.abs(Math.sin(clockT*5))*0.22;
